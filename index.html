@@ -374,7 +374,7 @@ function plainLine(line){
   });
 }
 
-function analyze(segs, de){
+function analyze(segs, de, unit){
   let color = 0, scale = 1;
   const rows = [], pages = [], issues = [], bad = new Set(), unk = new Set();
   let page = [];
@@ -403,7 +403,7 @@ function analyze(segs, de){
       rows.push(row); page.push(row);
       if (brk || page.length >= S.perPage) flush();
     });
-    if (S.elemPage) flush();
+    if (S.elemPage || unit) flush();
   });
   flush();
 
@@ -435,12 +435,13 @@ function analyze(segs, de){
     if (/\p{L}{3}/u.test(czPlain) && dePlain.trim() === czPlain.trim()) issues.push({l:'warn', m:'Text je stejný jako v DE – nepřeloženo?'});
   }
   if (unk.size) issues.push({l:'info', m:`Nepřiřazené kódy: ${[...unk].join(' ')}`});
+  if (unit && segs.length > 2) issues.push({l:'err', m:`Název má ${segs.length} řádky – uloží se jen první (jednotné číslo) a druhý (množné)`});
   const maxW = rows.reduce((a, r) => Math.max(a, r.w), 0);
-  return {rows, pages, issues, maxW};
+  return {rows, pages, issues, maxW, unit: !!unit};
 }
 
 function findArray(d, depth = 0){
-  const isMsg = o => o && typeof o === 'object' && !Array.isArray(o) && ('text' in o || 'Text' in o);
+  const isMsg = o => o && typeof o === 'object' && !Array.isArray(o) && ('text' in o || 'Text' in o || 'singular' in o || 'plural' in o);
   if (Array.isArray(d) && d.some(isMsg)) return d;
   if (d && typeof d === 'object' && depth < 4){
     for (const k of Object.keys(d)){ const r = findArray(d[k], depth + 1); if (r) return r; }
@@ -454,8 +455,13 @@ function itemsFrom(data){
   arr.forEach((o, i) => {
     if (!o || typeof o !== 'object') return;
     const tkey = 'text' in o ? 'text' : ('Text' in o ? 'Text' : null);
-    if (!tkey) return;
     const idk = ['ID','id','Id','label','Label','name'].find(k => k in o);
+    if (!tkey){
+      if (!('singular' in o || 'plural' in o)) return;
+      const str = x => x == null ? '' : String(x);
+      out.push({idx: out.length, id: idk ? String(o[idk]) : '#' + i, obj: o, tkey: null, unit: true, isArr: true, segs: [str(o.singular), str(o.plural)], mod: false, res: null});
+      return;
+    }
     const v = o[tkey];
     const isArr = Array.isArray(v);
     const segs = isArr ? v.map(x => x == null ? '' : String(x)) : [v == null ? '' : String(v)];
@@ -464,7 +470,7 @@ function itemsFrom(data){
   return out;
 }
 function deSegs(it){ return DE ? DE.map.get(it.id) : null; }
-function reanalyzeAll(){ items.forEach(it => { it.res = analyze(it.segs, deSegs(it)); }); }
+function reanalyzeAll(){ items.forEach(it => { it.res = analyze(it.segs, deSegs(it), it.unit); }); }
 
 function parseJSON(text){
   text = text.replace(/^\uFEFF/, '');
@@ -560,15 +566,17 @@ function updateLi(it){
 function boxHtml(res, cls){
   const st = `--lim:${S.maxPx}px;font-family:${esc(S.font)};font-size:${S.size}px`;
   return `<div class="box ${cls}${GF() ? ' g-' + S.gfont : ''}" style="${st}">` + res.pages.map((p, pi) =>
-    `<div class="page"><span class="pn">${pi + 1}/${res.pages.length}</span>` +
+    `<div class="page"><span class="pn" title="${res.unit ? (pi ? 'množné číslo' : 'jednotné číslo') : ''}">${res.unit ? (['sg','pl'][pi] || '!') : (pi + 1) + '/' + res.pages.length}</span>` +
     p.map(r => `<div class="row${r.over || r.overC ? ' over' : ''}"><span class="tx">${r.html || '&#8203;'}</span><span class="gauge">${Math.round(r.w)} px, ${r.chars} zn.</span></div>`).join('') +
     '</div>').join('') + '</div>';
 }
 function editorValue(it){
+  if (it.unit) return it.segs.join('\n');
   const multi = it.segs.some(s => s.includes('\n'));
   return multi ? it.segs.join('\n¶\n') : it.segs.join('\n');
 }
 function fromEditor(it, val){
+  if (it.unit){ const ls = val.split('\n'); while (ls.length < 2) ls.push(''); return ls; }
   const multi = it.segs.some(s => s.includes('\n')) || /\n¶\n/.test(val);
   if (!it.isArr) return [val];
   return multi ? val.split('\n¶\n') : val.split('\n');
@@ -589,11 +597,11 @@ function show(i){
   html += `<div id="iss">${issuesHtml(it.res)}</div>`;
   html += `<div class="stage"><div class="scaler" id="scCz">${boxHtml(it.res, 'cz')}</div></div>`;
   if (DE){
-    if (de){ const dr = analyze(de, null);
+    if (de){ const dr = analyze(de, null, it.unit);
       html += `<div class="cap">Originál (DE), nejdelší řádek ${Math.round(dr.maxW)} px</div><div class="stage"><div class="scaler" id="scDe">${boxHtml(dr, 'de')}</div></div>`;
     } else html += `<div class="cap">V DE souboru zpráva s tímto ID není.</div>`;
   }
-  html += `<div class="editor-wrap"><div class="cap">Text zprávy (každý řádek = řádek v poli „text“${it.segs.some(s => s.includes('\n')) ? ', položky odděluje řádek ¶' : ''})</div>
+  html += `<div class="editor-wrap"><div class="cap">${it.unit ? 'Název (1. řádek = jednotné číslo „singular“, 2. řádek = množné číslo „plural“, prázdný = bez tvaru' : 'Text zprávy (každý řádek = řádek v poli „text“'}${!it.unit && it.segs.some(s => s.includes('\n')) ? ', položky odděluje řádek ¶' : ''})</div>
     <textarea id="ed" lang="cs" spellcheck="true" autocapitalize="off" autocomplete="off"></textarea>
     <div class="hint">Překlepy podtrhne kontrola pravopisu prohlížeče, pokud má český slovník. Změny se hned promítnou do náhledu.</div></div>`;
   $('#view').innerHTML = html;
@@ -615,9 +623,10 @@ function onEdit(){
   edT = setTimeout(() => {
     const it = items[cur]; const val = $('#ed').value;
     it.segs = fromEditor(it, val);
-    it.obj[it.tkey] = it.isArr ? it.segs.slice() : it.segs[0];
+    if (it.unit){ it.obj.singular = it.segs[0] || ''; it.obj.plural = it.segs[1] || ''; }
+    else it.obj[it.tkey] = it.isArr ? it.segs.slice() : it.segs[0];
     it.mod = true; dirty = true;
-    it.res = analyze(it.segs, deSegs(it));
+    it.res = analyze(it.segs, deSegs(it), it.unit);
     refreshCurrent(); updateLi(it); updateTags();
   }, 120);
 }
