@@ -138,6 +138,26 @@ td input[type=number]{width:62px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:99px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 
+.pos{font:500 14px var(--mono);color:var(--muted)}
+.tvbar{display:none}
+body.tv{font-size:22px}
+body.tv header{padding:8px 16px}
+body.tv .brand small{display:none}
+body.tv main{grid-template-columns:1fr}
+body.tv aside{display:none}
+body.tv.list aside{display:flex;position:fixed;inset:0 auto 0 0;width:min(420px,80vw);z-index:5;box-shadow:0 0 40px rgba(0,0,0,.5)}
+body.tv #view{padding:16px 28px 70px}
+body.tv .msg-head h2{font-size:30px}
+body.tv .pos{font-size:20px}
+body.tv .issues li{font-size:20px}
+body.tv .cap,body.tv .gauge{font-size:16px}
+body.tv .editor-wrap{display:none}
+body.tv.edit .editor-wrap{display:block}
+body.tv .editor-wrap textarea{font-size:20px}
+body.tv .btn{padding:8px 16px}
+body.tv :focus-visible{outline:4px solid var(--accent);outline-offset:3px}
+body.tv .tvbar{display:block;position:fixed;left:0;right:0;bottom:0;padding:8px 20px calc(8px + env(safe-area-inset-bottom,0px));background:var(--panel);border-top:1px solid var(--line);font-size:17px;color:var(--muted);text-align:center;z-index:4}
+body.tv .tvbar b{color:var(--ink)}
 @media (max-width:860px){
   main{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   aside{border-right:0;border-bottom:1px solid var(--line);max-height:38vh}
@@ -200,6 +220,7 @@ td input[type=number]{width:62px}
       <label class="fld"><span>Jméno koně pro kód jména koně</span><input type="text" id="sHorse"></label>
       <label class="fld full"><span><input type="checkbox" id="sElem"> Každá položka pole „text“ je samostatná stránka</span></label>
       <label class="fld full"><span><input type="checkbox" id="sShowCodes"> Ukazovat značky i u barev, velikosti a skrytých kódů</span></label>
+      <label class="fld full"><span><input type="checkbox" id="sTv"> Režim Pocket TV – ovládání šipkami, velké písmo, editor a seznam až na vyžádání (zapne ho i odkaz končící #tv)</span></label>
       <div class="fld full">
         <span>Limit podle německého originálu</span>
         <div id="deStat" class="note">Načti DE soubor a spočítám nejdelší řádek originálu.</div>
@@ -225,6 +246,7 @@ td input[type=number]{width:62px}
   </div>
 </dialog>
 
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <b>Esc</b> zavřít úpravy</div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -592,7 +614,8 @@ function show(i){
   const li = $(`#list li[data-i="${i}"]`); if (li){ li.classList.add('on'); li.scrollIntoView({block:'nearest'}); }
   const it = items[i];
   const de = deSegs(it);
-  let html = `<div class="msg-head"><h2>${esc(it.id)}</h2>${it.mod ? '<span class="dirty">upraveno</span>' : ''}
+  const posIdx = filtered.findIndex(x => x.idx === i);
+  let html = `<div class="msg-head"><h2>${esc(it.id)}</h2><span class="pos">${posIdx >= 0 ? posIdx + 1 : '–'} / ${filtered.length}</span>${it.mod ? '<span class="dirty">upraveno</span>' : ''}
     <div class="nav"><button class="btn" id="bPrev" title="Předchozí (↑)">Předchozí</button><button class="btn" id="bNext" title="Další (↓)">Další</button></div></div>`;
   html += `<div id="iss">${issuesHtml(it.res)}</div>`;
   html += `<div class="stage"><div class="scaler" id="scCz">${boxHtml(it.res, 'cz')}</div></div>`;
@@ -630,6 +653,30 @@ function onEdit(){
     refreshCurrent(); updateLi(it); updateTags();
   }, 120);
 }
+function stepIssue(d){
+  if (!filtered.length) return;
+  const pos = filtered.findIndex(it => it.idx === cur);
+  for (let p = pos + d; p >= 0 && p < filtered.length; p += d){
+    const c = counts(filtered[p]);
+    if (c.e || c.w){ show(filtered[p].idx); return; }
+  }
+  toast(d > 0 ? 'Další zpráva s problémem už není' : 'Předchozí zpráva s problémem už není');
+}
+function applyTv(){
+  document.body.classList.toggle('tv', !!S.tv);
+  if (!S.tv) document.body.classList.remove('edit', 'list');
+  setTimeout(fit, 50);
+}
+function tvEdit(on){
+  document.body.classList.toggle('edit', on);
+  const ed = $('#ed');
+  if (on && ed){ ed.focus(); ed.scrollIntoView({block:'center'}); }
+  else if (ed){ ed.blur(); document.activeElement && document.activeElement.blur && document.activeElement.blur(); window.scrollTo(0, 0); $('#view').scrollTop = 0; }
+}
+function tvList(on){
+  document.body.classList.toggle('list', on);
+  if (on){ const li = $('#list li.on') || $('#list li'); if (li){ li.tabIndex = 0; li.focus(); li.scrollIntoView({block:'center'}); } }
+}
 function step(d){
   if (!filtered.length) return;
   let pos = filtered.findIndex(it => it.idx === cur);
@@ -641,9 +688,9 @@ function fit(){
     const stage = sc.parentElement;
     sc.style.transform = 'none';
     const need = sc.scrollWidth, have = stage.clientWidth;
-    const z = Math.min(1, have / need);
-    sc.style.transform = z < 1 ? `scale(${z})` : 'none';
-    stage.style.height = z < 1 ? (sc.offsetHeight * z) + 'px' : '';
+    const z = Math.min(S.tv ? 1.8 : 1, have / need);
+    sc.style.transform = z !== 1 ? `scale(${z})` : 'none';
+    stage.style.height = z !== 1 ? (sc.offsetHeight * z) + 'px' : '';
   });
 }
 window.addEventListener('resize', fit);
@@ -651,7 +698,7 @@ window.addEventListener('resize', fit);
 // ---------- settings ----------
 function fillSettings(){
   $('#sGFont').value = S.gfont || 'system'; $('#sFont').value = S.font; $('#sSize').value = S.size; $('#sMaxPx').value = S.maxPx; $('#sMaxCh').value = S.maxChars;
-  $('#sPerPage').value = S.perPage; $('#sPlayer').value = S.player; $('#sHorse').value = S.horse; $('#sElem').checked = S.elemPage; $('#sShowCodes').checked = S.showCodes;
+  $('#sPerPage').value = S.perPage; $('#sPlayer').value = S.player; $('#sHorse').value = S.horse; $('#sElem').checked = S.elemPage; $('#sShowCodes').checked = S.showCodes; $('#sTv').checked = !!S.tv;
   $('#sAllowed').value = S.allowed;
   $('#sColors').innerHTML = Object.keys(S.colors).sort((a, b) => a - b).map(k => `<label>${k}<input type="color" data-c="${k}" value="${S.colors[k]}"></label>`).join('') +
     `<button class="btn" id="addColor" type="button">Přidat</button>`;
@@ -679,6 +726,7 @@ $('#dlgSet').addEventListener('input', e => {
     case 'sHorse': S.horse = t.value; break;
     case 'sElem': S.elemPage = t.checked; break;
     case 'sShowCodes': S.showCodes = t.checked; break;
+    case 'sTv': S.tv = t.checked; applyTv(); persist(); return;
     case 'sAllowed': S.allowed = t.value; break;
     default: if (t.dataset.c != null) S.colors[t.dataset.c] = t.value; else return;
   }
@@ -792,11 +840,44 @@ window.addEventListener('beforeunload', e => { if (dirty){ e.preventDefault(); e
 $('#q').addEventListener('input', () => { renderList(); });
 $('#onlyBad').onchange = $('#onlyMod').onchange = () => renderList();
 $('#list').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li) show(+li.dataset.i); });
+let okTimer = null, okLong = false;
 document.addEventListener('keydown', e => {
+  if (S.tv && !e.target.closest('dialog')){
+    const inEd = e.target.id === 'ed';
+    if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack'){
+      if (inEd || document.body.classList.contains('edit')){ e.preventDefault(); tvEdit(false); return; }
+      if (document.body.classList.contains('list')){ e.preventDefault(); tvList(false); return; }
+    }
+    if (e.key === 'ContextMenu' && !inEd){ e.preventDefault(); tvList(!document.body.classList.contains('list')); return; }
+    if (document.body.classList.contains('list') && e.target.closest('#list')){
+      const li = e.target.closest('li');
+      const go = d => { const n = d > 0 ? li.nextElementSibling : li.previousElementSibling; if (n){ n.tabIndex = 0; n.focus(); n.scrollIntoView({block:'nearest'}); } };
+      if (e.key === 'ArrowDown'){ e.preventDefault(); go(1); return; }
+      if (e.key === 'ArrowUp'){ e.preventDefault(); go(-1); return; }
+      if (e.key === 'Enter'){ e.preventDefault(); show(+li.dataset.i); tvList(false); return; }
+      return;
+    }
+    if (!inEd && !e.target.closest('input,select,button,textarea') && e.key === 'Enter'){
+      e.preventDefault();
+      if (!okTimer){ okLong = false; okTimer = setTimeout(() => { okLong = true; tvList(true); }, 600); }
+      return;
+    }
+    if (!inEd && !e.target.closest('input,select,textarea')){
+      if (e.key === 'ArrowLeft'){ e.preventDefault(); stepIssue(-1); return; }
+      if (e.key === 'ArrowRight'){ e.preventDefault(); stepIssue(1); return; }
+    }
+  }
   if (e.target.closest('input,textarea,select,dialog') || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === 'ArrowDown' || e.key === 'j'){ e.preventDefault(); step(1); }
   if (e.key === 'ArrowUp' || e.key === 'k'){ e.preventDefault(); step(-1); }
 });
+document.addEventListener('keyup', e => {
+  if (!S.tv || e.key !== 'Enter' || !okTimer) return;
+  clearTimeout(okTimer); okTimer = null;
+  if (!okLong && items.length) tvEdit(true);
+});
+if (location.hash === '#tv') S.tv = true;
+applyTv();
 $('#btnSet').onclick = () => { fillSettings(); if (DE) updateDeStat(); $('#dlgSet').showModal(); };
 $('#btnCodes').onclick = () => { $('#dlgCodes').showModal(); renderCodes(); };
 $('#onlyUnassigned').onchange = () => renderCodes();
