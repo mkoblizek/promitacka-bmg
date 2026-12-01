@@ -146,6 +146,9 @@ body.tv .brand small{display:none}
 body.tv main{grid-template-columns:1fr}
 body.tv aside{display:none}
 body.tv.list aside{display:flex;position:fixed;inset:0 auto 0 0;width:min(420px,80vw);z-index:5;box-shadow:0 0 40px rgba(0,0,0,.5)}
+.tvonly{display:none}
+body.tv .tvonly{display:inline-block}
+body.tv.list::after{content:"";position:fixed;inset:0;background:rgba(10,12,25,.45);z-index:4}
 body.tv #view{padding:16px 28px 70px}
 body.tv .msg-head h2{font-size:30px}
 body.tv .pos{font-size:20px}
@@ -190,6 +193,7 @@ body.tv .tvbar b{color:var(--ink)}
       <label><input type="checkbox" id="onlyBad"> Jen zprávy s problémy</label>
       <label><input type="checkbox" id="onlyMod"> Jen upravené</label>
       <div class="count" id="count"></div>
+      <button class="btn tvonly" id="btnCloseList">Zavřít seznam</button>
     </div>
     <ul id="list"></ul>
   </aside>
@@ -670,13 +674,25 @@ function applyTv(){
 function tvEdit(on){
   document.body.classList.toggle('edit', on);
   const ed = $('#ed');
+  if (on){ if (location.hash !== '#uprava') location.hash = 'uprava'; }
+  else if (location.hash === '#uprava') history.back();
   if (on && ed){ ed.focus(); ed.scrollIntoView({block:'center'}); }
   else if (ed){ ed.blur(); document.activeElement && document.activeElement.blur && document.activeElement.blur(); window.scrollTo(0, 0); $('#view').scrollTop = 0; }
 }
 function tvList(on){
   document.body.classList.toggle('list', on);
+  if (on){ if (location.hash !== '#seznam') location.hash = 'seznam'; }
+  else if (location.hash === '#seznam') history.back();
   if (on){ const li = $('#list li.on') || $('#list li'); if (li){ li.tabIndex = 0; li.focus(); li.scrollIntoView({block:'center'}); } }
 }
+// tlačítko Zpět na ovladači vrátí adresu o krok zpět – zavře seznam nebo editor
+window.addEventListener('hashchange', () => {
+  if (location.hash !== '#seznam') document.body.classList.remove('list');
+  if (location.hash !== '#uprava' && document.body.classList.contains('edit')){
+    document.body.classList.remove('edit');
+    const ed = $('#ed'); if (ed) ed.blur();
+  }
+});
 function step(d){
   if (!filtered.length) return;
   let pos = filtered.findIndex(it => it.idx === cur);
@@ -839,7 +855,9 @@ window.addEventListener('beforeunload', e => { if (dirty){ e.preventDefault(); e
 // ---------- misc ----------
 $('#q').addEventListener('input', () => { renderList(); });
 $('#onlyBad').onchange = $('#onlyMod').onchange = () => renderList();
-$('#list').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li) show(+li.dataset.i); });
+$('#list').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li){ show(+li.dataset.i); if (document.body.classList.contains('list')) tvList(false); } });
+$('#btnCloseList').onclick = () => tvList(false);
+document.addEventListener('click', e => { if (document.body.classList.contains('list') && !e.target.closest('aside')) tvList(false); });
 let okTimer = null, okLong = false;
 document.addEventListener('keydown', e => {
   if (S.tv && !e.target.closest('dialog')){
@@ -877,6 +895,7 @@ document.addEventListener('keyup', e => {
   if (!okLong && items.length) tvEdit(true);
 });
 if (location.hash === '#tv') S.tv = true;
+if (location.hash === '#seznam' || location.hash === '#uprava'){ S.tv = true; location.replace('#tv'); }
 applyTv();
 $('#btnSet').onclick = () => { fillSettings(); if (DE) updateDeStat(); $('#dlgSet').showModal(); };
 $('#btnCodes').onclick = () => { $('#dlgCodes').showModal(); renderCodes(); };
