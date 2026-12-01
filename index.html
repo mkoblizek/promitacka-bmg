@@ -159,7 +159,7 @@ body.tv.edit .editor-wrap{display:block;position:fixed;left:0;right:0;bottom:0;m
 body.tv.edit .editor-wrap .hint{display:none}
 body.tv.edit .editor-wrap .cap{margin:0 0 6px}
 body.tv.edit .editor-wrap textarea{min-height:0;height:min(30vh,190px);resize:none}
-body.tv.edit #view{padding-bottom:calc(min(30vh,190px) + 90px)}
+body.tv.edit #view{padding-bottom:calc(min(30vh,190px) + 140px)}
 body.tv.edit .tvbar{display:none}
 body.tv .editor-wrap textarea{font-size:20px}
 body.tv .btn{padding:8px 16px}
@@ -255,7 +255,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <b>Esc</b> zavřít úpravy   <span style="opacity:.6">verze 12/1b</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/1c</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -635,12 +635,14 @@ function show(i){
   }
   html += `<div class="editor-wrap"><div class="cap">${it.unit ? 'Název (1. řádek = jednotné číslo „singular“, 2. řádek = množné číslo „plural“, prázdný = bez tvaru' : 'Text zprávy (každý řádek = řádek v poli „text“'}${!it.unit && it.segs.some(s => s.includes('\n')) ? ', položky odděluje řádek ¶' : ''})</div>
     <textarea id="ed" lang="cs" spellcheck="true" autocapitalize="off" autocomplete="off"></textarea>
+    <div class="tvonly" style="margin-top:8px;font-size:17px;color:var(--muted)"><button class="btn" id="btnDone">Hotovo</button>   úpravy ukončíš šipkou nahoru na prvním řádku, nebo šipkou dolů na posledním řádku a OK na Hotovo</div>
     <div class="hint">Překlepy podtrhne kontrola pravopisu prohlížeče, pokud má český slovník. Změny se hned promítnou do náhledu.</div></div>`;
   $('#view').innerHTML = html;
   $('#ed').value = editorValue(it);
   $('#bPrev').onclick = () => step(-1);
   $('#bNext').onclick = () => step(1);
   $('#ed').addEventListener('input', onEdit);
+  $('#btnDone').onclick = () => tvEdit(false);
   fit();
 }
 function refreshCurrent(){
@@ -683,6 +685,7 @@ function tvEdit(on){
   else if (location.hash === '#uprava') history.back();
   if (on && ed){ ed.focus({preventScroll:true}); window.scrollTo(0, 0); $('#view').scrollTop = 0; }
   else if (ed){ ed.blur(); document.activeElement && document.activeElement.blur && document.activeElement.blur(); window.scrollTo(0, 0); $('#view').scrollTop = 0; }
+  setTimeout(fit, 30);
 }
 function tvList(on){
   document.body.classList.toggle('list', on);
@@ -697,6 +700,7 @@ window.addEventListener('hashchange', () => {
     document.body.classList.remove('edit');
     const ed = $('#ed'); if (ed) ed.blur();
     window.scrollTo(0, 0); $('#view').scrollTop = 0;
+    setTimeout(fit, 30);
   }
 });
 function step(d){
@@ -710,7 +714,12 @@ function fit(){
     const stage = sc.parentElement;
     sc.style.transform = 'none';
     const need = sc.scrollWidth, have = stage.clientWidth;
-    const z = Math.min(S.tv ? 1.8 : 1, have / need);
+    let z = Math.min(S.tv ? 1.8 : 1, have / need);
+    if (S.tv && document.body.classList.contains('edit') && sc.id === 'scCz'){
+      const panel = document.querySelector('.editor-wrap');
+      const room = (panel ? panel.getBoundingClientRect().top : innerHeight) - stage.getBoundingClientRect().top - 8;
+      if (room > 40) z = Math.min(z, room / sc.offsetHeight);
+    }
     sc.style.transform = z !== 1 ? `scale(${z})` : 'none';
     stage.style.height = z !== 1 ? (sc.offsetHeight * z) + 'px' : '';
   });
@@ -868,6 +877,12 @@ let okTimer = null, okLong = false;
 document.addEventListener('keydown', e => {
   if (S.tv && !e.target.closest('dialog')){
     const inEd = e.target.id === 'ed';
+    if (inEd){
+      const ta = e.target;
+      if (e.key === 'ArrowUp' && !ta.value.slice(0, ta.selectionStart).includes('\n')){ e.preventDefault(); tvEdit(false); return; }
+      if (e.key === 'ArrowDown' && !ta.value.slice(ta.selectionEnd).includes('\n')){ e.preventDefault(); $('#btnDone').focus(); return; }
+    }
+    if (e.target.id === 'btnDone' && e.key === 'ArrowUp'){ e.preventDefault(); $('#ed').focus(); return; }
     if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack'){
       if (inEd || document.body.classList.contains('edit')){ e.preventDefault(); tvEdit(false); return; }
       if (document.body.classList.contains('list')){ e.preventDefault(); tvList(false); return; }
