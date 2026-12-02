@@ -261,7 +261,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/2b</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/2c</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -642,8 +642,8 @@ function show(i){
   }
   html += `<div class="editor-wrap"><div class="cap">${it.unit ? 'Název (1. řádek = jednotné číslo „singular“, 2. řádek = množné číslo „plural“, prázdný = bez tvaru' : 'Text zprávy (každý řádek = řádek v poli „text“'}${!it.unit && it.segs.some(s => s.includes('\n')) ? ', položky odděluje řádek ¶' : ''})</div>
     <textarea id="ed" lang="cs" spellcheck="true" autocapitalize="off" autocomplete="off"></textarea>
-    <div class="tvonly" style="margin-top:8px;font-size:17px;color:var(--muted)"><button class="btn" id="btnDone">Hotovo</button>   úpravy ukončíš šipkou nahoru na prvním řádku, nebo šipkou dolů na posledním řádku a OK na Hotovo</div>
-    <div class="hint">Překlepy podtrhne kontrola pravopisu prohlížeče, pokud má český slovník. Změny se hned promítnou do náhledu.</div></div>`;
+    <div class="tvonly" style="margin-top:8px;font-size:17px;color:var(--muted)"><button class="btn" id="btnDone">Hotovo</button>   úpravy ukončíš Enterem, šipkou nahoru na prvním řádku nebo OK na Hotovo · nový řádek Shift+Enter</div>
+    <div class="hint">Enter ukončí úpravu, Shift+Enter vloží nový řádek. Překlepy podtrhne kontrola pravopisu prohlížeče, pokud má český slovník. Změny se hned promítnou do náhledu.</div></div>`;
   $('#view').innerHTML = html;
   $('#ed').value = editorValue(it);
   $('#bEdit').onclick = () => tvEdit(!document.body.classList.contains('edit'));
@@ -884,6 +884,11 @@ $('#btnCloseList').onclick = () => tvList(false);
 document.addEventListener('click', e => { if (document.body.classList.contains('list') && !e.target.closest('aside')) tvList(false); });
 let okTimer = null, okLong = false;
 document.addEventListener('keydown', e => {
+  if (e.target.id === 'ed' && e.key === 'Enter' && !e.shiftKey && !e.isComposing){
+    e.preventDefault();
+    if (S.tv) tvEdit(false); else { e.target.blur(); toast('Úprava uložena do náhledu'); }
+    return;
+  }
   if (S.tv && !e.target.closest('dialog')){
     const inEd = e.target.id === 'ed';
     if (inEd){
