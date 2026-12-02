@@ -148,6 +148,7 @@ body.tv aside{display:none}
 body.tv.list aside{display:flex;position:fixed;inset:0 auto 0 0;width:min(420px,80vw);z-index:5;box-shadow:0 0 40px rgba(0,0,0,.5)}
 .tvonly{display:none}
 body.tv .tvonly{display:inline-block}
+body.tv.edit #bEdit{background:var(--accent);color:var(--accent-ink);border-color:transparent}
 body.tv.list::after{content:"";position:fixed;inset:0;background:rgba(10,12,25,.45);z-index:4}
 body.tv #view{padding:16px 28px 70px}
 body.tv .msg-head h2{font-size:30px}
@@ -255,7 +256,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/1c</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/2a</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -625,7 +626,7 @@ function show(i){
   const de = deSegs(it);
   const posIdx = filtered.findIndex(x => x.idx === i);
   let html = `<div class="msg-head"><h2>${esc(it.id)}</h2><span class="pos">${posIdx >= 0 ? posIdx + 1 : '–'} / ${filtered.length}</span>${it.mod ? '<span class="dirty">upraveno</span>' : ''}
-    <div class="nav"><button class="btn" id="bPrev" title="Předchozí (↑)">Předchozí</button><button class="btn" id="bNext" title="Další (↓)">Další</button></div></div>`;
+    <div class="nav"><button class="btn tvonly" id="bEdit" title="Upravit text (OK)">Upravit</button><button class="btn" id="bPrev" title="Předchozí (↑)">Předchozí</button><button class="btn" id="bNext" title="Další (↓)">Další</button></div></div>`;
   html += `<div id="iss">${issuesHtml(it.res)}</div>`;
   html += `<div class="stage"><div class="scaler" id="scCz">${boxHtml(it.res, 'cz')}</div></div>`;
   if (DE){
@@ -639,6 +640,8 @@ function show(i){
     <div class="hint">Překlepy podtrhne kontrola pravopisu prohlížeče, pokud má český slovník. Změny se hned promítnou do náhledu.</div></div>`;
   $('#view').innerHTML = html;
   $('#ed').value = editorValue(it);
+  $('#bEdit').onclick = () => tvEdit(!document.body.classList.contains('edit'));
+  $('#scCz').addEventListener('dblclick', () => { if (S.tv) tvEdit(true); });
   $('#bPrev').onclick = () => step(-1);
   $('#bNext').onclick = () => step(1);
   $('#ed').addEventListener('input', onEdit);
