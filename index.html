@@ -139,6 +139,11 @@ td input[type=number]{width:62px}
 .toast.show{opacity:1}
 
 .pos{font:500 14px var(--mono);color:var(--muted)}
+.pct{font:600 14px var(--mono);color:var(--accent)}
+.prog{height:6px;border-radius:99px;background:var(--line);margin:-4px 0 12px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--accent);border-radius:99px}
+body.tv .pct{font-size:20px}
+body.tv .prog{height:8px}
 .tvbar{display:none}
 body.tv{font-size:22px}
 body.tv header{padding:8px 16px}
@@ -256,7 +261,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/2a</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/2b</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -625,8 +630,9 @@ function show(i){
   const it = items[i];
   const de = deSegs(it);
   const posIdx = filtered.findIndex(x => x.idx === i);
-  let html = `<div class="msg-head"><h2>${esc(it.id)}</h2><span class="pos">${posIdx >= 0 ? posIdx + 1 : '–'} / ${filtered.length}</span>${it.mod ? '<span class="dirty">upraveno</span>' : ''}
+  let html = `<div class="msg-head"><h2>${esc(it.id)}</h2><span class="pos">${posIdx >= 0 ? posIdx + 1 : '–'} / ${filtered.length}</span><span class="pct" title="Pozice ve souboru: zpráva ${i + 1} z ${items.length}">${Math.round((i + 1) / items.length * 100)} %</span>${it.mod ? '<span class="dirty">upraveno</span>' : ''}
     <div class="nav"><button class="btn tvonly" id="bEdit" title="Upravit text (OK)">Upravit</button><button class="btn" id="bPrev" title="Předchozí (↑)">Předchozí</button><button class="btn" id="bNext" title="Další (↓)">Další</button></div></div>`;
+  html += `<div class="prog" title="Zpráva ${i + 1} z ${items.length}"><i style="width:${((i + 1) / items.length * 100).toFixed(2)}%"></i></div>`;
   html += `<div id="iss">${issuesHtml(it.res)}</div>`;
   html += `<div class="stage"><div class="scaler" id="scCz">${boxHtml(it.res, 'cz')}</div></div>`;
   if (DE){
