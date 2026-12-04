@@ -137,6 +137,12 @@ td input[type=text],td input[type=number],td select{padding:4px 6px;border:1px s
 td input[type=number]{width:62px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:99px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
+.toast{z-index:20;max-width:calc(100vw - 32px);text-align:center}
+body.tv .toast{bottom:calc(70px + env(safe-area-inset-bottom,0px));font-size:22px;padding:12px 24px;border-radius:14px}
+.ttsstat{font-size:15px;margin-top:4px;padding:6px 10px;border-left:3px solid var(--line);background:var(--panel2)}
+.ttsstat.ok{border-color:var(--ok)}
+.ttsstat.err{border-color:var(--err)}
+.ttsstat.warn{border-color:var(--warn)}
 
 .pos{font:500 14px var(--mono);color:var(--muted)}
 .pct{font:600 14px var(--mono);color:var(--accent)}
@@ -235,7 +241,7 @@ body.tv .tvbar b{color:var(--ink)}
       <label class="fld"><span>Jméno koně pro kód jména koně</span><input type="text" id="sHorse"></label>
       <label class="fld full"><span><input type="checkbox" id="sElem"> Každá položka pole „text“ je samostatná stránka</span></label>
       <label class="fld full"><span><input type="checkbox" id="sShowCodes"> Ukazovat značky i u barev, velikosti a skrytých kódů</span></label>
-      <label class="fld full"><span><input type="checkbox" id="sSpeak"> Číst zprávu nahlas při přechodu na ni (tlačítko 🔊 nebo klávesa R přečte i ručně)</span></label>
+      <label class="fld full"><span><input type="checkbox" id="sSpeak"> Číst zprávu nahlas při přechodu na ni (tlačítko 🔊 nebo klávesa R přečte i ručně)</span><div class="ttsstat" id="ttsStat"></div></label>
       <label class="fld"><span>Hlas</span><select id="sVoice"></select></label>
       <label class="fld"><span>Rychlost čtení</span><input type="number" id="sRate" min="0.5" max="2" step="0.1"></label>
       <label class="fld full"><span><input type="checkbox" id="sTv"> Režim Pocket TV – ovládání šipkami, velké písmo, editor a seznam až na vyžádání (zapne ho i odkaz končící #tv)</span></label>
@@ -264,7 +270,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/4a</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/4b</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -628,7 +634,16 @@ function issuesHtml(res){
 // ---------- čtení nahlas ----------
 let lastSpoken = -1, voices = [], noVoiceWarned = false;
 const synth = window.speechSynthesis || null;
+function ttsStatus(){
+  const el = $('#ttsStat'); if (!el) return;
+  if (!synth){ el.className = 'ttsstat err'; el.textContent = 'Tento prohlížeč neumí číst nahlas. V TV Bro přepni jádro na GeckoView, nebo použij Firefox či Chrome.'; return; }
+  const all = synth.getVoices(), cz = all.filter(v => /^cs/i.test(v.lang));
+  if (!all.length){ el.className = 'ttsstat warn'; el.textContent = 'Čtení nahlas je k dispozici, ale prohlížeč zatím nenabízí žádný hlas. Zkus chvíli počkat nebo doinstalovat hlas v systému.'; return; }
+  if (!cz.length){ el.className = 'ttsstat warn'; el.textContent = `Čtení nahlas funguje (hlasů: ${all.length}), ale chybí český hlas. Doinstaluj češtinu v systémovém převodu textu na řeč.`; return; }
+  el.className = 'ttsstat ok'; el.textContent = `Čtení nahlas funguje. České hlasy: ${cz.map(v => v.name).join(', ')}.`;
+}
 function loadVoices(){
+  ttsStatus();
   if (!synth) return;
   voices = synth.getVoices();
   const sel = $('#sVoice'); if (!sel) return;
@@ -1003,7 +1018,7 @@ $('#view').addEventListener('click', e => {
 });
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 let tT = null;
-function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tT); tT = setTimeout(() => t.classList.remove('show'), 2600); }
+function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tT); tT = setTimeout(() => t.classList.remove('show'), S.tv ? 6000 : 3500); }
 
 const SAMPLE = [
   {"ID":"1000","text":["Konečně jsi vzhůru, {1a05000000}!","Dnes musíš zajet do {1a06ff000001}Hyrulu{1a06ff000000}","a předat dar od starosty."]},
