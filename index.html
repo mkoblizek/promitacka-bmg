@@ -235,6 +235,9 @@ body.tv .tvbar b{color:var(--ink)}
       <label class="fld"><span>Jméno koně pro kód jména koně</span><input type="text" id="sHorse"></label>
       <label class="fld full"><span><input type="checkbox" id="sElem"> Každá položka pole „text“ je samostatná stránka</span></label>
       <label class="fld full"><span><input type="checkbox" id="sShowCodes"> Ukazovat značky i u barev, velikosti a skrytých kódů</span></label>
+      <label class="fld full"><span><input type="checkbox" id="sSpeak"> Číst zprávu nahlas při přechodu na ni (tlačítko 🔊 nebo klávesa R přečte i ručně)</span></label>
+      <label class="fld"><span>Hlas</span><select id="sVoice"></select></label>
+      <label class="fld"><span>Rychlost čtení</span><input type="number" id="sRate" min="0.5" max="2" step="0.1"></label>
       <label class="fld full"><span><input type="checkbox" id="sTv"> Režim Pocket TV – ovládání šipkami, velké písmo, editor a seznam až na vyžádání (zapne ho i odkaz končící #tv)</span></label>
       <div class="fld full">
         <span>Limit podle německého originálu</span>
@@ -261,7 +264,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/2c</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/4a</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -622,6 +625,55 @@ function issuesHtml(res){
   if (!res.issues.length) return '<ul class="issues"><li class="ok">Bez nálezů</li></ul>';
   return '<ul class="issues">' + res.issues.map(i => `<li class="${i.l}">${esc(i.m)}</li>`).join('') + '</ul>';
 }
+// ---------- čtení nahlas ----------
+let lastSpoken = -1, voices = [], noVoiceWarned = false;
+const synth = window.speechSynthesis || null;
+function loadVoices(){
+  if (!synth) return;
+  voices = synth.getVoices();
+  const sel = $('#sVoice'); if (!sel) return;
+  const cz = voices.filter(v => /^cs/i.test(v.lang));
+  const list = cz.length ? cz : voices;
+  sel.innerHTML = (cz.length ? '' : '<option value="">(žádný český hlas – vyber jiný)</option>') +
+    list.map(v => `<option value="${esc(v.name)}"${v.name === S.voice ? ' selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+}
+if (synth){ loadVoices(); synth.onvoiceschanged = loadVoices; }
+const ICON_WORDS = {'+':'plus','−':'mínus','-':'mínus','⌂':'Home','✚':'kříž','✛':'páčka','◎':'zaměřovač','⌖':'teleport','♥':'srdce','♪':'nota','★':'hvězda','✦':'vidle',
+  '▲':'nahoru','▼':'dolů','◀':'vlevo','▶':'vpravo','↔':'do stran','↕':'nahoru a dolů'};
+function iconWords(l){
+  return [...l].map(c => ICON_WORDS[c] ? ' ' + ICON_WORDS[c] + ' ' : c).join('').replace(/\s+/g, ' ').trim();
+}
+function speechText(it){
+  const parts = [];
+  it.segs.forEach(seg => String(seg).split('\n').forEach(line => {
+    const t = line.replace(CODE_RE, (m, inner) => {
+      const tk = parseCode(inner, m); const r = ruleFor(tk);
+      if (r.type === 'name') return S.player;
+      if (r.type === 'horse') return S.horse;
+      if (r.type === 'text') return r.label || '';
+      if (r.type === 'icon') return ' ' + iconWords(r.label || '') + ' ';
+      if (r.type === 'page') return '. ';
+      return '';
+    }).replace(/\s+/g, ' ').trim();
+    if (t) parts.push(t);
+  }));
+  return parts.join(' ').replace(/\s+([,.!?…])/g, '$1');
+}
+function speakMsg(it, manual){
+  if (!it) return;
+  if (!synth){ if (manual) toast('Tento prohlížeč neumí číst nahlas'); return; }
+  synth.cancel();
+  const text = speechText(it); if (!text) return;
+  const u = new SpeechSynthesisUtterance(text);
+  if (!voices.length) voices = synth.getVoices();
+  const v = voices.find(x => x.name === S.voice) || voices.find(x => /^cs/i.test(x.lang));
+  if (v) u.voice = v;
+  else if (!noVoiceWarned){ noVoiceWarned = true; toast('Český hlas v zařízení nenalezen – čte se výchozím hlasem'); }
+  u.lang = v ? v.lang : 'cs-CZ';
+  u.rate = +S.rate || 1;
+  lastSpoken = cur;
+  synth.speak(u);
+}
 function show(i){
   if (i < 0 || i >= items.length) return;
   const prev = $(`#list li.on`); if (prev) prev.classList.remove('on');
@@ -631,7 +683,7 @@ function show(i){
   const de = deSegs(it);
   const posIdx = filtered.findIndex(x => x.idx === i);
   let html = `<div class="msg-head"><h2>${esc(it.id)}</h2><span class="pos">${posIdx >= 0 ? posIdx + 1 : '–'} / ${filtered.length}</span><span class="pct" title="Pozice ve souboru: zpráva ${i + 1} z ${items.length}">${Math.round((i + 1) / items.length * 100)} %</span>${it.mod ? '<span class="dirty">upraveno</span>' : ''}
-    <div class="nav"><button class="btn tvonly" id="bEdit" title="Upravit text (OK)">Upravit</button><button class="btn" id="bPrev" title="Předchozí (↑)">Předchozí</button><button class="btn" id="bNext" title="Další (↓)">Další</button></div></div>`;
+    <div class="nav"><button class="btn" id="bSpeak" title="Přečíst nahlas (R)" aria-label="Přečíst nahlas">🔊</button><button class="btn tvonly" id="bEdit" title="Upravit text (OK)">Upravit</button><button class="btn" id="bPrev" title="Předchozí (↑)">Předchozí</button><button class="btn" id="bNext" title="Další (↓)">Další</button></div></div>`;
   html += `<div class="prog" title="Zpráva ${i + 1} z ${items.length}"><i style="width:${((i + 1) / items.length * 100).toFixed(2)}%"></i></div>`;
   html += `<div id="iss">${issuesHtml(it.res)}</div>`;
   html += `<div class="stage"><div class="scaler" id="scCz">${boxHtml(it.res, 'cz')}</div></div>`;
@@ -647,12 +699,14 @@ function show(i){
   $('#view').innerHTML = html;
   $('#ed').value = editorValue(it);
   $('#bEdit').onclick = () => tvEdit(!document.body.classList.contains('edit'));
+  $('#bSpeak').onclick = () => speakMsg(items[cur], true);
   $('#scCz').addEventListener('dblclick', () => { if (S.tv) tvEdit(true); });
   $('#bPrev').onclick = () => step(-1);
   $('#bNext').onclick = () => step(1);
   $('#ed').addEventListener('input', onEdit);
   $('#btnDone').onclick = () => tvEdit(false);
   fit();
+  if (S.speak && i !== lastSpoken) speakMsg(it);
 }
 function refreshCurrent(){
   const it = items[cur]; if (!it) return;
@@ -738,7 +792,7 @@ window.addEventListener('resize', fit);
 // ---------- settings ----------
 function fillSettings(){
   $('#sGFont').value = S.gfont || 'system'; $('#sFont').value = S.font; $('#sSize').value = S.size; $('#sMaxPx').value = S.maxPx; $('#sMaxCh').value = S.maxChars;
-  $('#sPerPage').value = S.perPage; $('#sPlayer').value = S.player; $('#sHorse').value = S.horse; $('#sElem').checked = S.elemPage; $('#sShowCodes').checked = S.showCodes; $('#sTv').checked = !!S.tv;
+  $('#sPerPage').value = S.perPage; $('#sPlayer').value = S.player; $('#sHorse').value = S.horse; $('#sElem').checked = S.elemPage; $('#sShowCodes').checked = S.showCodes; $('#sTv').checked = !!S.tv; $('#sSpeak').checked = !!S.speak; $('#sRate').value = S.rate || 1; loadVoices();
   $('#sAllowed').value = S.allowed;
   $('#sColors').innerHTML = Object.keys(S.colors).sort((a, b) => a - b).map(k => `<label>${k}<input type="color" data-c="${k}" value="${S.colors[k]}"></label>`).join('') +
     `<button class="btn" id="addColor" type="button">Přidat</button>`;
@@ -767,6 +821,9 @@ $('#dlgSet').addEventListener('input', e => {
     case 'sElem': S.elemPage = t.checked; break;
     case 'sShowCodes': S.showCodes = t.checked; break;
     case 'sTv': S.tv = t.checked; applyTv(); persist(); return;
+    case 'sSpeak': S.speak = t.checked; persist(); if (!S.speak && synth) synth.cancel(); else if (cur >= 0) speakMsg(items[cur], true); return;
+    case 'sVoice': S.voice = t.value; persist(); if (cur >= 0) speakMsg(items[cur], true); return;
+    case 'sRate': S.rate = Math.min(2, Math.max(0.5, +t.value || 1)); persist(); return;
     case 'sAllowed': S.allowed = t.value; break;
     default: if (t.dataset.c != null) S.colors[t.dataset.c] = t.value; else return;
   }
@@ -921,6 +978,7 @@ document.addEventListener('keydown', e => {
     }
   }
   if (e.target.closest('input,textarea,select,dialog') || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'r' || e.key === 'R'){ e.preventDefault(); speakMsg(items[cur], true); return; }
   if (e.key === 'ArrowDown' || e.key === 'j'){ e.preventDefault(); step(1); }
   if (e.key === 'ArrowUp' || e.key === 'k'){ e.preventDefault(); step(-1); }
 });
