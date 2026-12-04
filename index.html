@@ -195,6 +195,7 @@ body.tv .tvbar b{color:var(--ink)}
   <span class="file-tag" id="deTag"></span>
   <button class="btn" id="btnCz">Načíst CZ .txt</button>
   <button class="btn" id="btnDe">Načíst DE .txt</button>
+  <button class="btn" id="btnUrl">Z odkazu</button>
   <button class="btn" id="btnCodes" disabled>Kódy</button>
   <button class="btn" id="btnSet">Nastavení</button>
   <button class="btn primary" id="btnSave" disabled>Uložit .txt</button>
@@ -222,6 +223,7 @@ body.tv .tvbar b{color:var(--ink)}
   <p>JSON z pikminBMG se zprávami <code>ID</code> + <code>text</code>. Volitelně přidej i německý originál – pak uvidíš obě verze pod sebou a limit délky řádku jde odvodit z originálu.</p>
   <div class="acts">
     <button class="btn primary" id="btnCz2">Vybrat CZ soubor</button>
+    <button class="btn" id="btnUrl2">Načíst z odkazu</button>
     <button class="btn" id="btnSample">Vyzkoušet na ukázce</button>
   </div>
   <div id="loadErr"></div>
@@ -261,6 +263,19 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
+<dialog id="dlgUrl">
+  <div class="dlg-head"><h3>Načíst soubory z odkazu</h3><button class="btn" data-close>Zavřít</button></div>
+  <div class="dlg-body">
+    <p class="note" style="margin:0 0 12px">Pro zařízení, kde nejde vybrat soubor (Pocket TV). Stačí jméno souboru, když leží na GitHubu vedle promítačky (např. <code>zel_05.txt</code> nebo <code>de/zel_05.txt</code>), nebo celá adresa (třeba „Raw“ odkaz z GitHubu).</p>
+    <div class="grid2">
+      <label class="fld full"><span>CZ soubor</span><input type="text" id="uCz" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="zel_05.txt"></label>
+      <label class="fld full"><span>DE originál (nepovinné)</span><input type="text" id="uDe" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="de/zel_05.txt"></label>
+      <div class="full" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="btnUrlGo">Načíst</button><span class="note" id="uMsg"></span></div>
+      <p class="note full" style="margin:0">Tip: odkaz na promítačku s <code>?cz=zel_05.txt&amp;de=de/zel_05.txt#tv</code> na konci načte soubory hned po otevření, takže si ho můžeš uložit do záložek.</p>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="dlgCodes">
   <div class="dlg-head"><h3>Řídicí kódy v souboru</h3><button class="btn" data-close>Zavřít</button></div>
   <div class="dlg-body">
@@ -270,7 +285,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/4b</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/4d</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -849,11 +864,12 @@ $('#btnResetSet').onclick = () => { if (!confirm('Obnovit výchozí nastavení v
 $('#btnExpSet').onclick = () => saveFile('bmg-promitacka-nastaveni.json', JSON.stringify(S, null, 2));
 $('#btnImpSet').onclick = () => $('#fSet').click();
 $('#fSet').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try { const o = JSON.parse((await f.text()).replace(/^\uFEFF/, ''));
+  const f = e.target.files[0]; if (!f) return;
+  try { const o = JSON.parse((await fileText(f)).replace(/^\uFEFF/, ''));
     S = Object.assign(clone(DEF), o, {colors:Object.assign({}, DEF.colors, o.colors||{}), rules:Object.assign({}, DEF.rules, o.rules||{})});
     fillSettings(); applySettings(); toast('Nastavení načteno');
   } catch(err){ toast('Soubor s nastavením nejde přečíst'); }
+  e.target.value = '';
 };
 
 // ---------- codes ----------
@@ -923,21 +939,76 @@ $('#btnSave').onclick = async () => {
   const ok = await saveFile(CZ.name.replace(/\.(json)$/i, '.txt') || 'zpravy.txt', out);
   if (ok){ dirty = false; updateTags(); }
 };
-async function readFile(f, kind){
+// Čtení souboru odolné vůči Androidu/Gecko: zkusí File.text(), pak FileReader, pak ArrayBuffer.
+async function fileText(f){
+  const errs = [];
+  try { return await f.text(); } catch(e){ errs.push(e); }
   try {
-    const text = await f.text();
+    return await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error || new Error('FileReader selhal')); r.onabort = () => rej(new Error('čtení přerušeno')); r.readAsText(f, 'utf-8'); });
+  } catch(e){ errs.push(e); }
+  try { return new TextDecoder('utf-8').decode(await f.arrayBuffer()); } catch(e){ errs.push(e); }
+  const err = new Error('Soubor se nepodařilo přečíst (' + errs.map(x => x && (x.name || x.message)).join(', ') + '). Zkus soubor zkopírovat do složky Download, nebo ho načti z odkazu.');
+  throw err;
+}
+async function readFile(f, kind, input){
+  try {
+    const text = await fileText(f);
     if (kind === 'de') loadDe(f.name, text); else loadCz(f.name, text);
     $('#loadErr').innerHTML = '';
   } catch(err){
     const box = `<div class="errbox"><b>${esc(f.name)}:</b> <code>${esc(err.message)}</code></div>`;
     if (!CZ) $('#loadErr').innerHTML = box; else toast(err.isJson ? 'Soubor není platný JSON – podrobnosti v konzoli' : err.message);
     console.error(err);
+  } finally {
+    if (input) input.value = '';
   }
 }
 $('#btnCz').onclick = $('#btnCz2').onclick = () => $('#fCz').click();
+// ---------- načítání z odkazu ----------
+function urlPref(k){ try { return localStorage.getItem('bmg-url-' + k) || ''; } catch(e){ return ''; } }
+function urlSave(k, v){ try { localStorage.setItem('bmg-url-' + k, v); } catch(e){} }
+async function loadUrl(u, kind){
+  const url = new URL(u.trim(), location.href).href;
+  const name = decodeURIComponent(url.split(/[?#]/)[0].split('/').pop() || 'soubor.txt');
+  const r = await fetch(url, {cache: 'no-store'});
+  if (!r.ok) throw new Error(`${name}: server vrátil ${r.status} ${r.statusText || ''}`.trim());
+  const text = await r.text();
+  if (kind === 'de') loadDe(name, text); else loadCz(name, text);
+  return name;
+}
+async function urlGo(){
+  const cz = $('#uCz').value.trim(), de = $('#uDe').value.trim(), msg = $('#uMsg');
+  if (!cz && !de){ msg.textContent = 'Zadej aspoň jeden soubor.'; return; }
+  if (dirty && cz && !confirm('Máš neuložené úpravy. Načíst jiný soubor?')) return;
+  msg.textContent = 'Načítám…';
+  try {
+    if (cz){ await loadUrl(cz, 'cz'); urlSave('cz', cz); }
+    if (de){ await loadUrl(de, 'de'); urlSave('de', de); }
+    msg.textContent = ''; $('#dlgUrl').close(); $('#loadErr').innerHTML = '';
+  } catch(err){
+    msg.textContent = 'Nepodařilo se: ' + (err.isJson ? 'soubor není platný JSON' : err.message);
+    console.error(err);
+  }
+}
+$('#btnUrl').onclick = $('#btnUrl2').onclick = () => {
+  $('#uCz').value = urlPref('cz'); $('#uDe').value = urlPref('de'); $('#uMsg').textContent = '';
+  $('#dlgUrl').showModal(); $('#uCz').focus();
+};
+$('#btnUrlGo').onclick = urlGo;
+['#uCz', '#uDe'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); urlGo(); } }));
+(async () => {
+  const q = new URLSearchParams(location.search);
+  try {
+    if (q.get('cz')) await loadUrl(q.get('cz'), 'cz');
+    if (q.get('de')) await loadUrl(q.get('de'), 'de');
+  } catch(err){
+    const box = `<div class="errbox"><b>Načtení z odkazu:</b> <code>${esc(err.message)}</code></div>`;
+    if (!CZ) $('#loadErr').innerHTML = box; else toast(err.message);
+  }
+})();
 $('#btnDe').onclick = () => $('#fDe').click();
-$('#fCz').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) { if (dirty && !confirm('Máš neuložené úpravy. Načíst jiný soubor?')) return; readFile(f, 'cz'); } };
-$('#fDe').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) readFile(f, 'de'); };
+$('#fCz').onchange = e => { const f = e.target.files[0]; if (!f) return; if (dirty && !confirm('Máš neuložené úpravy. Načíst jiný soubor?')){ e.target.value = ''; return; } readFile(f, 'cz', e.target); };
+$('#fDe').onchange = e => { const f = e.target.files[0]; if (f) readFile(f, 'de', e.target); };
 document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag'); });
 document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drag'); });
 document.addEventListener('drop', e => {
