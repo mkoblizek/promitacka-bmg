@@ -172,6 +172,12 @@ body.tv.edit .editor-wrap .hint{display:none}
 body.tv.edit .editor-wrap .cap{margin:0 0 6px}
 body.tv.edit .editor-wrap textarea{min-height:0;height:min(30vh,190px);resize:none}
 body.tv.edit #view{padding-bottom:calc(min(30vh,190px) + 140px)}
+body.tv.edit.edtop .editor-wrap{display:block;position:fixed;left:0;right:0;top:0;margin:0;padding:calc(8px + env(safe-area-inset-top,0px)) 28px 10px;background:var(--panel);border-bottom:2px solid var(--accent);z-index:6;box-shadow:0 8px 30px rgba(0,0,0,.3);bottom:auto;border-top:0}
+body.tv.edit.edtop .editor-wrap textarea{min-height:0;height:clamp(115px,24vh,160px);resize:none}
+body.tv.edit.edtop header{display:none}
+body.tv.edit.edtop #view{padding-top:var(--edtop,240px);padding-bottom:16px}
+body.tv.edit.edtop .msg-head,body.tv.edit.edtop #iss,body.tv.edit.edtop .prog{display:none}
+body.tv.edit.edtop #view{padding-bottom:16px}
 body.tv.edit .tvbar{display:none}
 body.tv .editor-wrap textarea{font-size:20px}
 body.tv .btn{padding:8px 16px}
@@ -246,6 +252,7 @@ body.tv .tvbar b{color:var(--ink)}
       <label class="fld full"><span><input type="checkbox" id="sSpeak"> Číst zprávu nahlas při přechodu na ni (tlačítko 🔊 nebo klávesa R přečte i ručně)</span><div class="ttsstat" id="ttsStat"></div></label>
       <label class="fld"><span>Hlas</span><select id="sVoice"></select></label>
       <label class="fld"><span>Rychlost čtení</span><input type="number" id="sRate" min="0.5" max="2" step="0.1"></label>
+      <label class="fld"><span>Pozice editoru v režimu Pocket TV</span><select id="sEdPos"><option value="auto">Automaticky (nahoře na Androidu)</option><option value="top">Nahoře (nad klávesnicí na obrazovce)</option><option value="bottom">Dole</option></select></label>
       <label class="fld full"><span><input type="checkbox" id="sTv"> Režim Pocket TV – ovládání šipkami, velké písmo, editor a seznam až na vyžádání (zapne ho i odkaz končící #tv)</span></label>
       <div class="fld full">
         <span>Limit podle německého originálu</span>
@@ -285,7 +292,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/4d</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/5b</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -766,8 +773,10 @@ function stepIssue(d){
   }
   toast(d > 0 ? 'Další zpráva s problémem už není' : 'Předchozí zpráva s problémem už není');
 }
+function edTopWanted(){ const m = S.edPos || 'auto'; return m === 'top' || (m === 'auto' && /Android/i.test(navigator.userAgent)); }
 function applyTv(){
   document.body.classList.toggle('tv', !!S.tv);
+  document.body.classList.toggle('edtop', edTopWanted());
   if (!S.tv) document.body.classList.remove('edit', 'list');
   setTimeout(fit, 50);
 }
@@ -778,7 +787,7 @@ function tvEdit(on){
   else if (location.hash === '#uprava') history.back();
   if (on && ed){ ed.focus({preventScroll:true}); window.scrollTo(0, 0); $('#view').scrollTop = 0; }
   else if (ed){ ed.blur(); document.activeElement && document.activeElement.blur && document.activeElement.blur(); window.scrollTo(0, 0); $('#view').scrollTop = 0; }
-  setTimeout(fit, 30);
+  setTimeout(() => { setEdTop(); fit(); }, 30);
 }
 function tvList(on){
   document.body.classList.toggle('list', on);
@@ -809,20 +818,28 @@ function fit(){
     const need = sc.scrollWidth, have = stage.clientWidth;
     let z = Math.min(S.tv ? 1.8 : 1, have / need);
     if (S.tv && document.body.classList.contains('edit') && sc.id === 'scCz'){
-      const panel = document.querySelector('.editor-wrap');
-      const room = (panel ? panel.getBoundingClientRect().top : innerHeight) - stage.getBoundingClientRect().top - 8;
+      const vv = window.visualViewport;
+      let bottom = vv ? vv.offsetTop + vv.height : innerHeight;
+      const panel = document.querySelector('.editor-wrap'), st = stage.getBoundingClientRect().top;
+      if (panel){ const pt = panel.getBoundingClientRect().top; if (pt > st) bottom = Math.min(bottom, pt); }
+      const room = bottom - st - 8;
       if (room > 40) z = Math.min(z, room / sc.offsetHeight);
     }
     sc.style.transform = z !== 1 ? `scale(${z})` : 'none';
     stage.style.height = z !== 1 ? (sc.offsetHeight * z) + 'px' : '';
   });
 }
-window.addEventListener('resize', fit);
+window.addEventListener('resize', () => { setEdTop(); fit(); });
+if (window.visualViewport){ visualViewport.addEventListener('resize', () => { setEdTop(); fit(); }); }
+function setEdTop(){
+  const panel = document.querySelector('.editor-wrap');
+  if (panel && document.body.classList.contains('edit')) document.documentElement.style.setProperty('--edtop', (panel.getBoundingClientRect().height + 12) + 'px');
+}
 
 // ---------- settings ----------
 function fillSettings(){
   $('#sGFont').value = S.gfont || 'system'; $('#sFont').value = S.font; $('#sSize').value = S.size; $('#sMaxPx').value = S.maxPx; $('#sMaxCh').value = S.maxChars;
-  $('#sPerPage').value = S.perPage; $('#sPlayer').value = S.player; $('#sHorse').value = S.horse; $('#sElem').checked = S.elemPage; $('#sShowCodes').checked = S.showCodes; $('#sTv').checked = !!S.tv; $('#sSpeak').checked = !!S.speak; $('#sRate').value = S.rate || 1; loadVoices();
+  $('#sPerPage').value = S.perPage; $('#sPlayer').value = S.player; $('#sHorse').value = S.horse; $('#sElem').checked = S.elemPage; $('#sShowCodes').checked = S.showCodes; $('#sTv').checked = !!S.tv; $('#sEdPos').value = S.edPos || 'auto'; $('#sSpeak').checked = !!S.speak; $('#sRate').value = S.rate || 1; loadVoices();
   $('#sAllowed').value = S.allowed;
   $('#sColors').innerHTML = Object.keys(S.colors).sort((a, b) => a - b).map(k => `<label>${k}<input type="color" data-c="${k}" value="${S.colors[k]}"></label>`).join('') +
     `<button class="btn" id="addColor" type="button">Přidat</button>`;
@@ -851,6 +868,7 @@ $('#dlgSet').addEventListener('input', e => {
     case 'sElem': S.elemPage = t.checked; break;
     case 'sShowCodes': S.showCodes = t.checked; break;
     case 'sTv': S.tv = t.checked; applyTv(); persist(); return;
+    case 'sEdPos': S.edPos = t.value; applyTv(); persist(); return;
     case 'sSpeak': S.speak = t.checked; persist(); if (!S.speak && synth) synth.cancel(); else if (cur >= 0) speakMsg(items[cur], true); return;
     case 'sVoice': S.voice = t.value; persist(); if (cur >= 0) speakMsg(items[cur], true); return;
     case 'sRate': S.rate = Math.min(2, Math.max(0.5, +t.value || 1)); persist(); return;
