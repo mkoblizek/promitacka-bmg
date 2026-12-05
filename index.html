@@ -292,7 +292,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/5b</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/5d</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -594,6 +594,7 @@ function updateTags(){
   $('#czTag').innerHTML = CZ ? `CZ: <b>${esc(CZ.name)}</b> (${items.length})${dirty ? ' <span class="dirty">• upraveno</span>' : ''}` : '';
   $('#deTag').innerHTML = DE ? `DE: <b>${esc(DE.name)}</b>` : '';
   $('#btnSave').disabled = !dirty;
+  $('#btnSave').textContent = canServerSave() ? 'Uložit na PC' : 'Uložit .txt';
 }
 
 // ---------- list ----------
@@ -731,7 +732,7 @@ function show(i){
   }
   html += `<div class="editor-wrap"><div class="cap">${it.unit ? 'Název (1. řádek = jednotné číslo „singular“, 2. řádek = množné číslo „plural“, prázdný = bez tvaru' : 'Text zprávy (každý řádek = řádek v poli „text“'}${!it.unit && it.segs.some(s => s.includes('\n')) ? ', položky odděluje řádek ¶' : ''})</div>
     <textarea id="ed" lang="cs" spellcheck="true" autocapitalize="off" autocomplete="off"></textarea>
-    <div class="tvonly" style="margin-top:8px;font-size:17px;color:var(--muted)"><button class="btn" id="btnDone">Hotovo</button>   úpravy ukončíš Enterem, šipkou nahoru na prvním řádku nebo OK na Hotovo · nový řádek Shift+Enter</div>
+    <div class="tvonly" style="margin-top:8px;font-size:17px;color:var(--muted)"><button class="btn" id="btnDone">Hotovo</button>   úpravy ukončíš Enterem, šipkou nahoru na prvním řádku nebo OK na Hotovo · nový řádek Shift+Enter nebo znak |</div>
     <div class="hint">Enter ukončí úpravu, Shift+Enter vloží nový řádek. Překlepy podtrhne kontrola pravopisu prohlížeče, pokud má český slovník. Změny se hned promítnou do náhledu.</div></div>`;
   $('#view').innerHTML = html;
   $('#ed').value = editorValue(it);
@@ -753,6 +754,11 @@ function refreshCurrent(){
 }
 let edT = null;
 function onEdit(){
+  const ta = $('#ed');
+  if (S.tv && ta.value.includes('|')){
+    const pos = ta.selectionStart, before = ta.value.slice(0, pos).split('|').length - 1;
+    ta.value = ta.value.replace(/\|/g, '\n'); ta.selectionStart = ta.selectionEnd = pos;
+  }
   clearTimeout(edT);
   edT = setTimeout(() => {
     const it = items[cur]; const val = $('#ed').value;
@@ -954,7 +960,11 @@ $('#btnSave').onclick = async () => {
   if (!CZ) return;
   let out = JSON.stringify(CZ.data, null, CZ.indent);
   if (CZ.trailingNL) out += '\n';
-  const ok = await saveFile(CZ.name.replace(/\.(json)$/i, '.txt') || 'zpravy.txt', out);
+  let ok = false;
+  if (canServerSave()){
+    try { ok = await serverPut(out); if (ok) toast('Uloženo na PC: ' + CZ.name); }
+    catch(err){ toast('Uložení na PC selhalo: ' + err.message); return; }
+  } else ok = await saveFile(CZ.name.replace(/\.(json)$/i, '.txt') || 'zpravy.txt', out);
   if (ok){ dirty = false; updateTags(); }
 };
 // Čtení souboru odolné vůči Androidu/Gecko: zkusí File.text(), pak FileReader, pak ArrayBuffer.
@@ -991,8 +1001,32 @@ async function loadUrl(u, kind){
   const r = await fetch(url, {cache: 'no-store'});
   if (!r.ok) throw new Error(`${name}: server vrátil ${r.status} ${r.statusText || ''}`.trim());
   const text = await r.text();
-  if (kind === 'de') loadDe(name, text); else loadCz(name, text);
+  if (kind === 'de') loadDe(name, text);
+  else { loadCz(name, text); CZ.url = url; CZ.mtime = r.headers.get('X-Mtime'); updateTags(); }
   return name;
+}
+// ---------- ukládání přímo na PC přes server_promitacka.py ----------
+let serverSave = false;
+(async () => {
+  try {
+    if (!/^https?:$/.test(location.protocol)) return;
+    const r = await fetch(location.origin + '/__promitacka', {cache: 'no-store'});
+    if (r.ok){ const j = await r.json(); serverSave = !!j.save; updateTags(); }
+  } catch(e){}
+})();
+function canServerSave(){ return serverSave && CZ && CZ.url && new URL(CZ.url).origin === location.origin; }
+async function serverPut(out, force){
+  const h = {'Content-Type': 'text/plain; charset=utf-8'};
+  if (CZ.mtime) h['X-Base-Mtime'] = CZ.mtime;
+  if (force) h['X-Force'] = '1';
+  const r = await fetch(CZ.url, {method: 'PUT', headers: h, body: out, cache: 'no-store'});
+  if (r.status === 409 && !force){
+    if (confirm('Soubor ' + CZ.name + ' se mezitím změnil na PC. Přepsat ho tvou verzí? (Původní se uloží do zálohy.)')) return serverPut(out, true);
+    return false;
+  }
+  if (!r.ok) throw new Error((await r.text()) || ('server vrátil ' + r.status));
+  CZ.mtime = r.headers.get('X-Mtime') || CZ.mtime;
+  return true;
 }
 async function urlGo(){
   const cz = $('#uCz').value.trim(), de = $('#uDe').value.trim(), msg = $('#uMsg');
@@ -1045,6 +1079,7 @@ $('#btnCloseList').onclick = () => tvList(false);
 document.addEventListener('click', e => { if (document.body.classList.contains('list') && !e.target.closest('aside')) tvList(false); });
 let okTimer = null, okLong = false;
 document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')){ e.preventDefault(); if (dirty) $('#btnSave').click(); return; }
   if (e.target.id === 'ed' && e.key === 'Enter' && !e.shiftKey && !e.isComposing){
     e.preventDefault();
     if (S.tv) tvEdit(false); else { e.target.blur(); toast('Úprava uložena do náhledu'); }
