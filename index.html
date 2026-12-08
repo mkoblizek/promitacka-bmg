@@ -292,7 +292,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <b>B / Z</b> záložka sem / na záložku   <span style="opacity:.6">verze 12/8a</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <b>B / Z</b> záložka sem / na záložku   <span style="opacity:.6">verze 12/8b</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -520,6 +520,12 @@ function itemsFrom(data){
   const arr = findArray(data);
   if (!arr) throw new Error('V souboru jsem nenašel pole zpráv s položkou „text“.');
   const out = [];
+  const seen = new Map();
+  // jednoznačný klíč zprávy: pole „index“ z pikminBMG, jinak ID + pořadí výskytu (ID se může opakovat)
+  const itemKey = (o, id) => {
+    if (o.index != null) return 'i:' + o.index;
+    const n = (seen.get(id) || 0) + 1; seen.set(id, n); return id + '#' + n;
+  };
   arr.forEach((o, i) => {
     if (!o || typeof o !== 'object') return;
     const tkey = 'text' in o ? 'text' : ('Text' in o ? 'Text' : null);
@@ -527,17 +533,17 @@ function itemsFrom(data){
     if (!tkey){
       if (!('singular' in o || 'plural' in o)) return;
       const str = x => x == null ? '' : String(x);
-      out.push({idx: out.length, id: idk ? String(o[idk]) : '#' + i, obj: o, tkey: null, unit: true, isArr: true, segs: [str(o.singular), str(o.plural)], mod: false, res: null});
+      out.push({idx: out.length, id: idk ? String(o[idk]) : '#' + i, key: itemKey(o, idk ? String(o[idk]) : '#' + i), obj: o, tkey: null, unit: true, isArr: true, segs: [str(o.singular), str(o.plural)], mod: false, res: null});
       return;
     }
     const v = o[tkey];
     const isArr = Array.isArray(v);
     const segs = isArr ? v.map(x => x == null ? '' : String(x)) : [v == null ? '' : String(v)];
-    out.push({idx: out.length, id: idk ? String(o[idk]) : '#' + i, obj: o, tkey, isArr, segs, mod: false, res: null});
+    out.push({idx: out.length, id: idk ? String(o[idk]) : '#' + i, key: itemKey(o, idk ? String(o[idk]) : '#' + i), obj: o, tkey, isArr, segs, mod: false, res: null});
   });
   return out;
 }
-function deSegs(it){ return DE ? DE.map.get(it.id) : null; }
+function deSegs(it){ return DE ? (DE.map.get(it.key) ?? null) : null; }
 function reanalyzeAll(){ items.forEach(it => { it.res = analyze(it.segs, deSegs(it), it.unit); }); }
 
 function parseJSON(text){
@@ -576,7 +582,7 @@ function loadCz(name, text){
 function loadDe(name, text){
   const data = parseJSON(text);
   const its = itemsFrom(data);
-  DE = {name, map: new Map(its.map(it => [it.id, it.segs]))};
+  DE = {name, map: new Map(its.map(it => [it.key, it.segs]))};
   // statistika pro limit
   let max = 0, maxId = '', ws = [];
   its.forEach(it => { const r = analyze(it.segs, null); r.rows.forEach(row => { ws.push(row.w); if (row.w > max){ max = row.w; maxId = it.id; } }); });
@@ -609,7 +615,7 @@ function counts(it){
 }
 function liHtml(it){
   const c = counts(it);
-  return `<li data-i="${it.idx}" class="${it.idx === cur ? 'on' : ''}"><span class="lid">${bmMark && bmMark.id === it.id ? '📌 ' : ''}${esc(it.id)}${it.mod ? ' <span class="m">✎</span>' : ''}</span><span class="lpv">${esc(preview(it))}</span><span class="bds">${c.e ? `<span class="bd err" title="Chyby">${c.e}</span>` : ''}${c.w ? `<span class="bd warn" title="Varování">${c.w}</span>` : ''}</span></li>`;
+  return `<li data-i="${it.idx}" class="${it.idx === cur ? 'on' : ''}"><span class="lid">${bmMark && (bmMark.key ? bmMark.key === it.key : bmMark.id === it.id) ? '📌 ' : ''}${esc(it.id)}${it.mod ? ' <span class="m">✎</span>' : ''}</span><span class="lpv">${esc(preview(it))}</span><span class="bds">${c.e ? `<span class="bd err" title="Chyby">${c.e}</span>` : ''}${c.w ? `<span class="bd warn" title="Varování">${c.w}</span>` : ''}</span></li>`;
 }
 function renderList(){
   const q = $('#q').value.trim().toLowerCase();
@@ -743,7 +749,7 @@ function show(i){
   $('#bMark').onclick = setMark;
   $('#bGoMark').onclick = goMark;
   $('#bGoMark').disabled = !bmMark;
-  if (bmMark && bmMark.id === it.id){ $('#bMark').textContent = '📌 Záložka je tady'; $('#bMark').title = 'Kliknutím záložku zrušíš (B)'; $('#bMark').classList.add('primary'); }
+  if (bmMark && (bmMark.key ? bmMark.key === it.key : bmMark.id === it.id)){ $('#bMark').textContent = '📌 Záložka je tady'; $('#bMark').title = 'Kliknutím záložku zrušíš (B)'; $('#bMark').classList.add('primary'); }
   $('#scCz').addEventListener('dblclick', () => { if (S.tv) tvEdit(true); });
   $('#bPrev').onclick = () => step(-1);
   $('#bNext').onclick = () => step(1);
@@ -1041,8 +1047,8 @@ async function putBookmark(key, b){
     try { await fetch(location.origin + '/__zalozky', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b ? {name: key, ...b} : {name: key, smazat: true})}); } catch(e){}
   }
 }
-function bmFor(i){ return {id: items[i].id, idx: i, pct: Math.round((i + 1) / items.length * 100), time: Date.now(), device: deviceName()}; }
-function findItem(b){ let i = items.findIndex(it => it.id === b.id); if (i < 0 && b.idx < items.length) i = b.idx; return i; }
+function bmFor(i){ return {id: items[i].id, key: items[i].key, idx: i, pct: Math.round((i + 1) / items.length * 100), time: Date.now(), device: deviceName()}; }
+function findItem(b){ let i = b.key ? items.findIndex(it => it.key === b.key) : -1; if (i < 0) i = items.findIndex(it => it.id === b.id); if (i < 0 && b.idx < items.length) i = b.idx; return i; }
 function showAnyway(i){
   if (!filtered.some(it => it.idx === i)){
     $('#q').value = ''; $('#onlyBad').checked = false; $('#onlyMod').checked = false; renderList();
@@ -1051,7 +1057,7 @@ function showAnyway(i){
 }
 async function setMark(){
   if (!CZ || cur < 0) return;
-  if (bmMark && bmMark.id === items[cur].id){
+  if (bmMark && (bmMark.key ? bmMark.key === items[cur].key : bmMark.id === items[cur].id)){
     bmMark = null; renderList(); show(cur);
     await putBookmark(CZ.name + '#zalozka', null);
     toast('Záložka zrušena'); return;
