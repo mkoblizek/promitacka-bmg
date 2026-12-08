@@ -292,7 +292,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <span style="opacity:.6">verze 12/5d</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <b>B / Z</b> záložka sem / na záložku   <span style="opacity:.6">verze 12/7b</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -569,7 +569,9 @@ function loadCz(name, text){
   reanalyzeAll();
   $('#empty').hidden = true; $('#main').hidden = false; $('#btnCodes').disabled = false;
   updateTags(); renderList();
+  bmReady = false; bmMark = null;
   if (filtered.length) show(filtered[0].idx);
+  applyBookmark();
 }
 function loadDe(name, text){
   const data = parseJSON(text);
@@ -607,7 +609,7 @@ function counts(it){
 }
 function liHtml(it){
   const c = counts(it);
-  return `<li data-i="${it.idx}" class="${it.idx === cur ? 'on' : ''}"><span class="lid">${esc(it.id)}${it.mod ? ' <span class="m">✎</span>' : ''}</span><span class="lpv">${esc(preview(it))}</span><span class="bds">${c.e ? `<span class="bd err" title="Chyby">${c.e}</span>` : ''}${c.w ? `<span class="bd warn" title="Varování">${c.w}</span>` : ''}</span></li>`;
+  return `<li data-i="${it.idx}" class="${it.idx === cur ? 'on' : ''}"><span class="lid">${bmMark && bmMark.id === it.id ? '📌 ' : ''}${esc(it.id)}${it.mod ? ' <span class="m">✎</span>' : ''}</span><span class="lpv">${esc(preview(it))}</span><span class="bds">${c.e ? `<span class="bd err" title="Chyby">${c.e}</span>` : ''}${c.w ? `<span class="bd warn" title="Varování">${c.w}</span>` : ''}</span></li>`;
 }
 function renderList(){
   const q = $('#q').value.trim().toLowerCase();
@@ -721,7 +723,7 @@ function show(i){
   const de = deSegs(it);
   const posIdx = filtered.findIndex(x => x.idx === i);
   let html = `<div class="msg-head"><h2>${esc(it.id)}</h2><span class="pos">${posIdx >= 0 ? posIdx + 1 : '–'} / ${filtered.length}</span><span class="pct" title="Pozice ve souboru: zpráva ${i + 1} z ${items.length}">${Math.round((i + 1) / items.length * 100)} %</span>${it.mod ? '<span class="dirty">upraveno</span>' : ''}
-    <div class="nav"><button class="btn" id="bSpeak" title="Přečíst nahlas (R)" aria-label="Přečíst nahlas">🔊</button><button class="btn tvonly" id="bEdit" title="Upravit text (OK)">Upravit</button><button class="btn" id="bPrev" title="Předchozí (↑)">Předchozí</button><button class="btn" id="bNext" title="Další (↓)">Další</button></div></div>`;
+    <div class="nav"><button class="btn" id="bMark" title="Uložit záložku na tuto zprávu (B)">📌 Záložka sem</button><button class="btn" id="bGoMark" title="Skočit na záložku (Z)">Na záložku</button><button class="btn" id="bSpeak" title="Přečíst nahlas (R)" aria-label="Přečíst nahlas">🔊</button><button class="btn tvonly" id="bEdit" title="Upravit text (OK)">Upravit</button><button class="btn" id="bPrev" title="Předchozí (↑)">Předchozí</button><button class="btn" id="bNext" title="Další (↓)">Další</button></div></div>`;
   html += `<div class="prog" title="Zpráva ${i + 1} z ${items.length}"><i style="width:${((i + 1) / items.length * 100).toFixed(2)}%"></i></div>`;
   html += `<div id="iss">${issuesHtml(it.res)}</div>`;
   html += `<div class="stage"><div class="scaler" id="scCz">${boxHtml(it.res, 'cz')}</div></div>`;
@@ -738,6 +740,10 @@ function show(i){
   $('#ed').value = editorValue(it);
   $('#bEdit').onclick = () => tvEdit(!document.body.classList.contains('edit'));
   $('#bSpeak').onclick = () => speakMsg(items[cur], true);
+  $('#bMark').onclick = setMark;
+  $('#bGoMark').onclick = goMark;
+  $('#bGoMark').disabled = !bmMark;
+  if (bmMark && bmMark.id === it.id){ $('#bMark').textContent = '📌 Záložka je tady'; $('#bMark').classList.add('primary'); }
   $('#scCz').addEventListener('dblclick', () => { if (S.tv) tvEdit(true); });
   $('#bPrev').onclick = () => step(-1);
   $('#bNext').onclick = () => step(1);
@@ -745,6 +751,7 @@ function show(i){
   $('#btnDone').onclick = () => tvEdit(false);
   fit();
   if (S.speak && i !== lastSpoken) speakMsg(it);
+  saveBookmark();
 }
 function refreshCurrent(){
   const it = items[cur]; if (!it) return;
@@ -1007,13 +1014,80 @@ async function loadUrl(u, kind){
 }
 // ---------- ukládání přímo na PC přes server_promitacka.py ----------
 let serverSave = false;
-(async () => {
+const serverCheck = (async () => {
   try {
     if (!/^https?:$/.test(location.protocol)) return;
     const r = await fetch(location.origin + '/__promitacka', {cache: 'no-store'});
     if (r.ok){ const j = await r.json(); serverSave = !!j.save; updateTags(); }
   } catch(e){}
 })();
+// ---------- záložky (poslední pozice v souboru, sdílená přes server) ----------
+let bmReady = false, bmTimer = null;
+const BM_LS = 'bmg-zalozky';
+function deviceName(){ return /Android/i.test(navigator.userAgent) ? 'Pocket TV / Android' : (/iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone/iPad' : 'PC'); }
+function lsBookmarks(){ try { return JSON.parse(localStorage.getItem(BM_LS) || '{}'); } catch(e){ return {}; } }
+let bmMark = null;   // ruční záložka aktuálního souboru
+async function getBookmarks(){
+  await serverCheck;
+  let all = lsBookmarks();
+  if (serverSave){
+    try { const r = await fetch(location.origin + '/__zalozky', {cache: 'no-store'}); if (r.ok) all = Object.assign({}, all, await r.json()); } catch(e){}
+  }
+  return all;
+}
+async function putBookmark(key, b){
+  try { const all = lsBookmarks(); all[key] = b; localStorage.setItem(BM_LS, JSON.stringify(all)); } catch(e){}
+  if (serverSave){
+    try { await fetch(location.origin + '/__zalozky', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: key, ...b})}); } catch(e){}
+  }
+}
+function bmFor(i){ return {id: items[i].id, idx: i, pct: Math.round((i + 1) / items.length * 100), time: Date.now(), device: deviceName()}; }
+function findItem(b){ let i = items.findIndex(it => it.id === b.id); if (i < 0 && b.idx < items.length) i = b.idx; return i; }
+function showAnyway(i){
+  if (!filtered.some(it => it.idx === i)){
+    $('#q').value = ''; $('#onlyBad').checked = false; $('#onlyMod').checked = false; renderList();
+  }
+  show(i);
+}
+async function setMark(){
+  if (!CZ || cur < 0) return;
+  bmMark = bmFor(cur); renderList(); show(cur);
+  await putBookmark(CZ.name + '#zalozka', bmMark);
+  toast(`Záložka uložena u zprávy ${bmMark.id} (${bmMark.pct} %)`);
+}
+function goMark(){
+  if (!bmMark){ toast('V tomto souboru zatím žádná záložka není'); return; }
+  const i = findItem(bmMark); if (i < 0) return;
+  bmReady = false; showAnyway(i); bmReady = true;
+}
+function fmtAgo(t){
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'před chvílí'; if (m < 60) return `před ${m} min`;
+  const h = Math.round(m / 60); if (h < 48) return `před ${h} h`;
+  return new Date(t).toLocaleString('cs-CZ');
+}
+async function applyBookmark(){
+  const name = CZ && CZ.name; if (!name) return;
+  const all = await getBookmarks();
+  if (!CZ || CZ.name !== name) return;
+  bmMark = all[name + '#zalozka'] || null;
+  const last = all[name] || null;
+  bmReady = true;
+  renderList();
+  const b = bmMark || last;
+  if (!b){ if (cur >= 0) show(cur); return; }
+  const i = findItem(b);
+  if (i < 0){ if (cur >= 0) show(cur); return; }
+  bmReady = false; showAnyway(i); bmReady = true;
+  toast(bmMark ? `Pokračuješ od záložky: zpráva ${items[i].id} (${Math.round((i + 1) / items.length * 100)} %) – uložena ${fmtAgo(bmMark.time)} na zařízení ${bmMark.device || '?'}`
+             : `Pokračuješ od zprávy ${items[i].id} (${Math.round((i + 1) / items.length * 100)} %) – naposledy ${fmtAgo(last.time)} na zařízení ${last.device || '?'}`);
+}
+function saveBookmark(){
+  if (!bmReady || !CZ || cur < 0 || !items[cur]) return;
+  clearTimeout(bmTimer);
+  const name = CZ.name, b = bmFor(cur);
+  bmTimer = setTimeout(() => putBookmark(name, b), 1200);
+}
 function canServerSave(){ return serverSave && CZ && CZ.url && new URL(CZ.url).origin === location.origin; }
 async function serverPut(out, force){
   const h = {'Content-Type': 'text/plain; charset=utf-8'};
@@ -1118,6 +1192,8 @@ document.addEventListener('keydown', e => {
   }
   if (e.target.closest('input,textarea,select,dialog') || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === 'r' || e.key === 'R'){ e.preventDefault(); speakMsg(items[cur], true); return; }
+  if (e.key === 'b' || e.key === 'B'){ e.preventDefault(); setMark(); return; }
+  if (e.key === 'z' || e.key === 'Z'){ e.preventDefault(); goMark(); return; }
   if (e.key === 'ArrowDown' || e.key === 'j'){ e.preventDefault(); step(1); }
   if (e.key === 'ArrowUp' || e.key === 'k'){ e.preventDefault(); step(-1); }
 });
