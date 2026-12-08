@@ -292,7 +292,7 @@ body.tv .tvbar b{color:var(--ink)}
   </div>
 </dialog>
 
-<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <b>B / Z</b> záložka sem / na záložku   <span style="opacity:.6">verze 12/7b</span></div>
+<div class="tvbar" id="tvbar"><b>↑ ↓</b> další zpráva   <b>← →</b> další zpráva s problémem   <b>OK</b> upravit text   <b>OK dlouze / Menu</b> seznam zpráv   <b>B / Z</b> záložka sem / na záložku   <span style="opacity:.6">verze 12/8a</span></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -723,7 +723,7 @@ function show(i){
   const de = deSegs(it);
   const posIdx = filtered.findIndex(x => x.idx === i);
   let html = `<div class="msg-head"><h2>${esc(it.id)}</h2><span class="pos">${posIdx >= 0 ? posIdx + 1 : '–'} / ${filtered.length}</span><span class="pct" title="Pozice ve souboru: zpráva ${i + 1} z ${items.length}">${Math.round((i + 1) / items.length * 100)} %</span>${it.mod ? '<span class="dirty">upraveno</span>' : ''}
-    <div class="nav"><button class="btn" id="bMark" title="Uložit záložku na tuto zprávu (B)">📌 Záložka sem</button><button class="btn" id="bGoMark" title="Skočit na záložku (Z)">Na záložku</button><button class="btn" id="bSpeak" title="Přečíst nahlas (R)" aria-label="Přečíst nahlas">🔊</button><button class="btn tvonly" id="bEdit" title="Upravit text (OK)">Upravit</button><button class="btn" id="bPrev" title="Předchozí (↑)">Předchozí</button><button class="btn" id="bNext" title="Další (↓)">Další</button></div></div>`;
+    <div class="nav"><button class="btn" id="bMark" title="Uložit záložku na tuto zprávu, dalším stiskem ji zrušit (B)">📌 Záložka sem</button><button class="btn" id="bGoMark" title="Skočit na záložku (Z)">Na záložku</button><button class="btn" id="bSpeak" title="Přečíst nahlas (R)" aria-label="Přečíst nahlas">🔊</button><button class="btn tvonly" id="bEdit" title="Upravit text (OK)">Upravit</button><button class="btn" id="bPrev" title="Předchozí (↑)">Předchozí</button><button class="btn" id="bNext" title="Další (↓)">Další</button></div></div>`;
   html += `<div class="prog" title="Zpráva ${i + 1} z ${items.length}"><i style="width:${((i + 1) / items.length * 100).toFixed(2)}%"></i></div>`;
   html += `<div id="iss">${issuesHtml(it.res)}</div>`;
   html += `<div class="stage"><div class="scaler" id="scCz">${boxHtml(it.res, 'cz')}</div></div>`;
@@ -743,7 +743,7 @@ function show(i){
   $('#bMark').onclick = setMark;
   $('#bGoMark').onclick = goMark;
   $('#bGoMark').disabled = !bmMark;
-  if (bmMark && bmMark.id === it.id){ $('#bMark').textContent = '📌 Záložka je tady'; $('#bMark').classList.add('primary'); }
+  if (bmMark && bmMark.id === it.id){ $('#bMark').textContent = '📌 Záložka je tady'; $('#bMark').title = 'Kliknutím záložku zrušíš (B)'; $('#bMark').classList.add('primary'); }
   $('#scCz').addEventListener('dblclick', () => { if (S.tv) tvEdit(true); });
   $('#bPrev').onclick = () => step(-1);
   $('#bNext').onclick = () => step(1);
@@ -1036,9 +1036,9 @@ async function getBookmarks(){
   return all;
 }
 async function putBookmark(key, b){
-  try { const all = lsBookmarks(); all[key] = b; localStorage.setItem(BM_LS, JSON.stringify(all)); } catch(e){}
+  try { const all = lsBookmarks(); if (b) all[key] = b; else delete all[key]; localStorage.setItem(BM_LS, JSON.stringify(all)); } catch(e){}
   if (serverSave){
-    try { await fetch(location.origin + '/__zalozky', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: key, ...b})}); } catch(e){}
+    try { await fetch(location.origin + '/__zalozky', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b ? {name: key, ...b} : {name: key, smazat: true})}); } catch(e){}
   }
 }
 function bmFor(i){ return {id: items[i].id, idx: i, pct: Math.round((i + 1) / items.length * 100), time: Date.now(), device: deviceName()}; }
@@ -1051,6 +1051,11 @@ function showAnyway(i){
 }
 async function setMark(){
   if (!CZ || cur < 0) return;
+  if (bmMark && bmMark.id === items[cur].id){
+    bmMark = null; renderList(); show(cur);
+    await putBookmark(CZ.name + '#zalozka', null);
+    toast('Záložka zrušena'); return;
+  }
   bmMark = bmFor(cur); renderList(); show(cur);
   await putBookmark(CZ.name + '#zalozka', bmMark);
   toast(`Záložka uložena u zprávy ${bmMark.id} (${bmMark.pct} %)`);
